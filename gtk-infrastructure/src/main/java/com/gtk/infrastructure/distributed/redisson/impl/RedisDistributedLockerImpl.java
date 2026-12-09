@@ -5,10 +5,12 @@ import com.gtk.infrastructure.distributed.redisson.RedisDistributedService;
 import jakarta.annotation.Resource;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
+import org.springframework.stereotype.Service;
 
 import java.util.concurrent.TimeUnit;
 
 
+@Service
 public class RedisDistributedLockerImpl implements RedisDistributedService {
     @Resource
     private RedissonClient redissonClient;

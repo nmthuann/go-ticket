@@ -2,27 +2,26 @@ server:
   port: 1122
   tomcat:
     threads:
-      max: 200 #
+      max: 200
 
 spring:
-  # application
   application:
-    name: zzz.com
-  #DBS
+    name: go-ticket
+  # MySQL (xem environment/docker-compose-dev.yml)
   datasource:
     hikari:
       maximum-pool-size: 20  # Số lượng tối đa kết nối
       minimum-idle: 5        # Số lượng kết nối tối thiểu trong pool
     url: jdbc:mysql://localhost:3316/vetautet
     username: root
-    password: root1234
+    password: root1234      # chỉ dùng cho môi trường dev local
     driver-class-name: com.mysql.cj.jdbc.Driver
     type: com.zaxxer.hikari.HikariDataSource
   jpa:
     database: mysql
-    show-sql: true
+    show-sql: false         # bật true khi debug; tắt khi benchmark để không nghẽn ở log
     hibernate:
-      ddl-auto: none  # Không tự động tạo/ cập nhật bảng thay vì update
+      ddl-auto: none        # schema do environment/mysql/init/ticket_init.sql tạo
     properties:
       hibernate:
         format_sql: true
@@ -30,22 +29,30 @@ spring:
   jackson:
     serialization:
       indent-output: true
-  # Redis server connection settings
+  # Redis (dùng chung cho RedisTemplate và Redisson)
   data:
     redis:
-      host: 127.0.0.1 # Host of the Redis server
-      port: 6319 # Port of the Redis server for connection
-      password: ""  # Password for connecting to the Redis server (default is empty)
+      host: 127.0.0.1
+      port: 6319
+      database: 0
+      password: ""
       lettuce:
-        pool: # Connection pool settings
-          max-active: 8 # Maximum number of active connections in the pool (uses -1 for no limit)
-          max-idle: 8 # Maximum number of idle connections in the pool
-          min-idle: 0 # Minimum number of idle connections in the pool
-          max-wait: -1ms # Maximum wait time to get a connection from the pool (uses -1 for no limit)
-      connect-timeout: 30000 # Connection timeout (in milliseconds)
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 0
+          max-wait: -1ms
+      connect-timeout: 30000
   threads:
     virtual:
-      enabled: true
+      enabled: true         # Java 21+ Virtual Threads cho Tomcat & @Async
+
+# Warm-up tồn kho lên Redis khi khởi động (WarmupDataBeforeEvent)
+gtk:
+  warmup:
+    enabled: false
+    ticket-ids: 1
+    cron: "0 */5 * * * *"
 
 resilience4j:
   circuitbreaker:
@@ -54,24 +61,22 @@ resilience4j:
         registerHealthIndicator: true
         slidingWindowSize: 10
         permittedNumberOfCallsInHalfOpenState: 3
-#        slidingWindowType: TIME_BASED
-        minimumNumberOfCalls: 5 # 20
-        waitDurationInOpenState: 5s # 50s
+        minimumNumberOfCalls: 5
+        waitDurationInOpenState: 5s
         failureRateThreshold: 50
         eventConsumerBufferSize: 10
-        recordFailurePredicate: io.github.robwin.exception.RecordFailurePredicate
 
   ratelimiter:
     instances:
       backendA:
         limitForPeriod: 10
-        limitRefreshPeriod: 10s # 1s
+        limitRefreshPeriod: 10s
         timeoutDuration: 0
         registerHealthIndicator: true
         eventConsumerBufferSize: 100
       backendB:
-        limitForPeriod: 5 # 6
-        limitRefreshPeriod: 10s # 500ms
+        limitForPeriod: 5
+        limitRefreshPeriod: 10s
         timeoutDuration: 3s
 
 management:
@@ -88,3 +93,6 @@ management:
       show-details: always
     prometheus:
       enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}

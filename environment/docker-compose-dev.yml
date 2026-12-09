@@ -76,103 +76,103 @@ services:
     networks:
       - pre-event-network
 
-  # Node Exporter -> phan tich phan cung
-  node-exporter:
-    image: prom/node-exporter:latest
-    container_name: pre-event-node-exporter
-    restart: unless-stopped
-    volumes:
-      - /proc:/host/proc:ro
-      - /sys:/host/sys:ro
-      - /:/rootfs:ro
-    command:
-      - --path.procfs=/host/proc
-      - --path.rootfs=/rootfs
-      - --path.sysfs=/host/sys
-      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
-    ports:
-      - "9100:9100"
-    networks:
-      - pre-event-network
-
-  # MySQL Exporter
-  mysqld-exporter:
-    image: prom/mysqld-exporter
-    container_name: pre-event-mysqld-exporter
-    ports:
-      - "9104:9104"
-    command:
-      - '--collect.engine_innodb_status'
-      - '--collect.info_schema.processlist'
-      - '--collect.info_schema.tables'
-      - '--collect.info_schema.query_response_time'
-      - '--collect.perf_schema.file_events'
-      - '--collect.perf_schema.eventsstatements'
-      - '--collect.perf_schema.indexiowaits'
-      - '--collect.global_status'
-      #      - '--ignore-tables' -> table của hệ thống
-      - '--config.my-cnf=/etc/mysql/.my.cnf'
-    volumes:
-      - ./mysql-exporter/.my.cnf:/etc/mysql/.my.cnf
-    environment:
-      - DATA_SOURCE_NAME=root:root1234@tcp(mysql:3316)/
-    depends_on:
-      - mysql
-    networks:
-      - pre-event-network
-
-  # Redis Exporter
-  redis-exporter:
-    image: oliver006/redis_exporter
-    command: -redis.addr redis://redis:6379
-    ports:
-      - "9121:9121"
-    networks:
-      - pre-event-network
-
-  # Elasticsearch
-  elasticsearch:
-    image: elasticsearch:7.17.25
-    container_name: pre-event-elasticsearch
-    volumes:
-      - ./elk/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml
-    ports:
-      - "9200:9200"
-      - "9300:9300"
-    environment:
-      ES_JAVA_OPTS: "-Xmx256m -Xms256m"
-      discovery.type: single-node
-    networks:
-      - pre-event-network
-
-  # Logstash
-  logstash:
-    image: logstash:7.17.25
-    container_name: pre-event-logstash
-    volumes:
-      - ./elk/logstash.yml:/usr/share/logstash/config/logstash.yml
-      - ./elk/pipeline:/usr/share/logstash/pipeline
-    ports:
-      - "5044:5044"
-      - "5033:5000/tcp"
-      - "5022:5000/udp"
-      - "9600:9600"
-    environment:
-      LS_JAVA_OPTS: "-Xmx256m -Xms256m"
-    networks:
-      - pre-event-network
-    depends_on:
-      - elasticsearch
-
-  # Kibana
-  kibana:
-    image: kibana:7.17.25
-    container_name: pre-event-kibana
-    volumes:
-      - ./elk/kibana.yml:/usr/share/kibana/config/kibana.yml
-    ports:
-      - "5601:5601"
-    networks:
-      - pre-event-network
-    depends_on:
-      - elasticsearch
+#  # Node Exporter -> phan tich phan cung
+#  node-exporter:
+#    image: prom/node-exporter:latest
+#    container_name: pre-event-node-exporter
+#    restart: unless-stopped
+#    volumes:
+#      - /proc:/host/proc:ro
+#      - /sys:/host/sys:ro
+#      - /:/rootfs:ro
+#    command:
+#      - --path.procfs=/host/proc
+#      - --path.rootfs=/rootfs
+#      - --path.sysfs=/host/sys
+#      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
+#    ports:
+#      - "9100:9100"
+#    networks:
+#      - pre-event-network
+#
+#  # MySQL Exporter
+#  mysqld-exporter:
+#    image: prom/mysqld-exporter
+#    container_name: pre-event-mysqld-exporter
+#    ports:
+#      - "9104:9104"
+#    command:
+#      - '--collect.engine_innodb_status'
+#      - '--collect.info_schema.processlist'
+#      - '--collect.info_schema.tables'
+#      - '--collect.info_schema.query_response_time'
+#      - '--collect.perf_schema.file_events'
+#      - '--collect.perf_schema.eventsstatements'
+#      - '--collect.perf_schema.indexiowaits'
+#      - '--collect.global_status'
+#      #      - '--ignore-tables' -> table của hệ thống
+#      - '--config.my-cnf=/etc/mysql/.my.cnf'
+#    volumes:
+#      - ./mysql-exporter/.my.cnf:/etc/mysql/.my.cnf
+#    environment:
+#      - DATA_SOURCE_NAME=root:root1234@tcp(mysql:3316)/
+#    depends_on:
+#      - mysql
+#    networks:
+#      - pre-event-network
+#
+#  # Redis Exporter
+#  redis-exporter:
+#    image: oliver006/redis_exporter
+#    command: -redis.addr redis://redis:6379
+#    ports:
+#      - "9121:9121"
+#    networks:
+#      - pre-event-network
+#
+#  # Elasticsearch
+#  elasticsearch:
+#    image: elasticsearch:7.17.25
+#    container_name: pre-event-elasticsearch
+#    volumes:
+#      - ./elk/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml
+#    ports:
+#      - "9200:9200"
+#      - "9300:9300"
+#    environment:
+#      ES_JAVA_OPTS: "-Xmx256m -Xms256m"
+#      discovery.type: single-node
+#    networks:
+#      - pre-event-network
+#
+#  # Logstash
+#  logstash:
+#    image: logstash:7.17.25
+#    container_name: pre-event-logstash
+#    volumes:
+#      - ./elk/logstash.yml:/usr/share/logstash/config/logstash.yml
+#      - ./elk/pipeline:/usr/share/logstash/pipeline
+#    ports:
+#      - "5044:5044"
+#      - "5033:5000/tcp"
+#      - "5022:5000/udp"
+#      - "9600:9600"
+#    environment:
+#      LS_JAVA_OPTS: "-Xmx256m -Xms256m"
+#    networks:
+#      - pre-event-network
+#    depends_on:
+#      - elasticsearch
+#
+#  # Kibana
+#  kibana:
+#    image: kibana:7.17.25
+#    container_name: pre-event-kibana
+#    volumes:
+#      - ./elk/kibana.yml:/usr/share/kibana/config/kibana.yml
+#    ports:
+#      - "5601:5601"
+#    networks:
+#      - pre-event-network
+#    depends_on:
+#      - elasticsearch

@@ -4,10 +4,12 @@ import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
@@ -165,6 +167,45 @@ public class RedisInfraServiceImpl  implements RedisInfraService {
             log.error("expire failed, key={}: {}", key, e.getMessage());
             return false;
         }
+    }
+
+    @Override
+    public void setInt(String key, int value) {
+        if (!StringUtils.hasLength(key)) {
+            return;
+        }
+        set(key, value, null);
+    }
+
+    @Override
+    public Integer getInt(String key) {
+        if (!StringUtils.hasLength(key)) {
+            return null;
+        }
+        Object result;
+        try {
+            result = redisTemplate.opsForValue().get(key);
+        } catch (RuntimeException e) {
+            log.error("getInt failed, key={}: {}", key, e.getMessage());
+            return null;
+        }
+        if (result instanceof Number number) {
+            return number.intValue();
+        }
+        if (result instanceof String text) {
+            try {
+                return Integer.valueOf(text.trim());
+            } catch (NumberFormatException e) {
+                log.warn("getInt - value is not a number, key={}", key);
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public <T> T executeScript(String luaScript, Class<T> resultType, List<String> keys, Object... args) {
+        DefaultRedisScript<T> script = new DefaultRedisScript<>(luaScript, resultType);
+        return redisTemplate.execute(script, keys, args);
     }
 
     /** Ghi 1 lệnh duy nhất (SET ... PX) khi có ttl, tránh SET rồi EXPIRE thành 2 round-trip và hở race. */
