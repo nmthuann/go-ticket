@@ -1,5 +1,7 @@
 package com.gtk.application.service.ticket.cache;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.gtk.domain.model.entity.TicketDetail;
 import com.gtk.domain.service.TicketDetailDomainService;
 import com.gtk.infrastructure.cache.redis.RedisInfraService;
@@ -11,63 +13,120 @@ import org.springframework.stereotype.Service;
 
 import java.util.concurrent.TimeUnit;
 
+/**
+ * Các bước tiến hoá của chiến lược cache (giữ lại để so sánh khi benchmark):
+ * <ol>
+ *     <li>{@link #getTicketDefaultCacheNormal} - Cache-aside cơ bản (Redis).</li>
+ *     <li>{@link #getTicketDefaultCacheVip}    - + Distributed Lock chống Cache Breakdown (hot key hết hạn).</li>
+ *     <li>{@link #getTicketDefaultCacheLocal}  - + Local cache (Guava) làm L1 trước Redis.</li>
+ * </ol>
+ * Bản hoàn chỉnh có version: {@link TicketDetailCacheServiceRefactor}.
+ */
 @Service
 @Slf4j
 public class TicketDetailCacheService {
 
     @Autowired
-    private RedisInfraService  redisInfraService;
-
-    @Autowired
     private RedisDistributedService redisDistributedService;
-
+    @Autowired
+    private RedisInfraService redisInfraService;
     @Autowired
     private TicketDetailDomainService ticketDetailDomainService;
 
-    public TicketDetail getTicketDefaultCacheNoVip(Long id, Long version) {
-        log.info("Implement getTicketDefaultCacheNoVip, {}, {}", id, version);
+    private static final Cache<Long, TicketDetail> ticketDetailLocalCache = CacheBuilder.newBuilder()
+            .initialCapacity(10)
+            .concurrencyLevel(2)
+            .expireAfterAccess(5, TimeUnit.MINUTES)
+            .build();
 
-        // STEP 1: GET CACHE
-        TicketDetail ticketDetail = this.redisInfraService.getObject(genEventItemKey(id), TicketDetail.class);
+    /**
+     * V1 - Cache-aside: Redis -> miss -> DB -> set Redis.
+     * Vấn đề: khi key hot hết hạn, hàng nghìn request cùng lúc xuyên xuống DB (Cache Breakdown);
+     * id không tồn tại thì lần nào cũng hỏi DB (Cache Penetration).
+     */
+    public TicketDetail getTicketDefaultCacheNormal(Long id, Long version) {
+        TicketDetail ticketDetail = redisInfraService.getObject(genEventItemKey(id), TicketDetail.class);
         if (ticketDetail != null) {
             return ticketDetail;
         }
+        ticketDetail = ticketDetailDomainService.getTicketDetailById(id);
+        if (ticketDetail != null) {
+            redisInfraService.setObject(genEventItemKey(id), ticketDetail);
+        }
+        return ticketDetail;
+    }
 
-        // STEP 2: LOCK -> sử dụng Redisson (Distributed Lock)
-        RedisDistributedLocker locker = redisDistributedService.getDistributedLock("PRO_LOCK_KEY_ITEM" + id);
+    /**
+     * V2 - Redis + Distributed Lock (Redisson): chỉ 1 request được xuống DB, các request khác chờ/thử lại.
+     * Double-check cache sau khi lấy được lock.
+     */
+    public TicketDetail getTicketDefaultCacheVip(Long id, Long version) {
+        TicketDetail ticketDetail = redisInfraService.getObject(genEventItemKey(id), TicketDetail.class);
+        if (ticketDetail != null) {
+            return ticketDetail;
+        }
+        return loadFromDatabaseWithLock(id, version);
+    }
+
+    /**
+     * V3 - Local cache (L1, trong JVM) -> Redis (L2) -> Lock -> DB.
+     */
+    public TicketDetail getTicketDefaultCacheLocal(Long id, Long version) {
+        // 1. Local cache
+        TicketDetail ticketDetail = ticketDetailLocalCache.getIfPresent(id);
+        if (ticketDetail != null) {
+            return ticketDetail;
+        }
+        // 2. Distributed cache
+        ticketDetail = redisInfraService.getObject(genEventItemKey(id), TicketDetail.class);
+        if (ticketDetail != null) {
+            ticketDetailLocalCache.put(id, ticketDetail);
+            return ticketDetail;
+        }
+        // 3. Lock + DB
+        ticketDetail = loadFromDatabaseWithLock(id, version);
+        if (ticketDetail != null) { // Guava không cho phép value null
+            ticketDetailLocalCache.put(id, ticketDetail);
+        }
+        return ticketDetail;
+    }
+
+    private TicketDetail loadFromDatabaseWithLock(Long id, Long version) {
+        RedisDistributedLocker locker = redisDistributedService.getDistributedLock(genEventItemKeyLock(id));
         try {
-            // 1. CREATE LOCK
+            // chờ tối đa 1s để lấy lock, lock tự nhả sau 5s (phòng khi instance chết)
             boolean isLock = locker.tryLock(1, 5, TimeUnit.SECONDS);
-            // LƯU Ý: Cho dù thành công hay không vẫn phải unlock bằng mọi giá.
-            if(!isLock){
-                return ticketDetail;
+            if (!isLock) {
+                log.info("LOCK WAIT ITEM PLEASE... id={}, version={}", id, version);
+                return null;
             }
-            // 2. GET CACHE
-            ticketDetail = this.redisInfraService.getObject(genEventItemKey(id), TicketDetail.class);
-            // 2.1 CACHE IS EXIST -> YES
+            // Double-check: có thể request khác vừa nạp cache xong
+            TicketDetail ticketDetail = redisInfraService.getObject(genEventItemKey(id), TicketDetail.class);
             if (ticketDetail != null) {
                 return ticketDetail;
             }
-            // 2.2 IS EXIST -> NO -> READ Database
-            ticketDetail = this.ticketDetailDomainService.getTicketDetailById(id);
-            log.info("getTicketDefaultCacheNoVip : {}, {}:", ticketDetail, version) ;
+            ticketDetail = ticketDetailDomainService.getTicketDetailById(id);
             if (ticketDetail == null) {
-                log.info("TICKET DETAIL NOT EXISTS");
-                this.redisInfraService.setObject(genEventItemKey(id), ticketDetail);
-                return ticketDetail;
+                log.info("TICKET NOT EXISTS id={}", id);
+                return null;
             }
             redisInfraService.setObject(genEventItemKey(id), ticketDetail);
             return ticketDetail;
-        }catch (Exception e){
-            throw new RuntimeException(e);
-        }finally {
-            // LƯU Ý: Cho dù thành công hay không vẫn phải unlock bằng mọi giá.
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting for lock", e);
+        } finally {
+            // Thành công hay thất bại cũng PHẢI unlock (unlock() chỉ nhả nếu thread hiện tại đang giữ)
             locker.unlock();
         }
     }
 
-
+    // Khác prefix với TicketDetailCacheServiceRefactor vì value ở đây là TicketDetail "trần" (không có version)
     private String genEventItemKey(Long itemId) {
-        return "PRO_TICKET:ITEM:" + itemId;
+        return "PRO_TICKET:ITEM_RAW:" + itemId;
+    }
+
+    private String genEventItemKeyLock(Long itemId) {
+        return "PRO_LOCK_KEY_ITEM" + itemId;
     }
 }

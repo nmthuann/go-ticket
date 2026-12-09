@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<configuration>
+
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+    <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="go-ticket"/>
+    <property name="LOGSTASH_DESTINATION" value="${LOGSTASH_DESTINATION:-localhost:5044}"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <charset>UTF-8</charset>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %X{traceId} | %level | %logger{36} | %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <!--
+      Chỉ đẩy log sang Logstash khi chạy với profile "elk"
+      (cần bật elasticsearch/logstash/kibana trong environment/docker-compose-full.yml):
+        mvn -pl gtk-start spring-boot:run -Dspring-boot.run.profiles=elk
+    -->
+    <springProfile name="elk">
+        <appender name="LOG_STASH" class="net.logstash.logback.appender.LogstashTcpSocketAppender">
+            <destination>${LOGSTASH_DESTINATION}</destination>
+            <encoder charset="UTF-8" class="net.logstash.logback.encoder.LoggingEventCompositeJsonEncoder">
+                <providers>
+                    <timestamp>
+                        <timeZone>UTC</timeZone>
+                    </timestamp>
+                    <pattern>
+                        <pattern>
+                            {
+                            "app": "${APP_NAME}",
+                            "mv_date": "%d{yyyy-MM-dd HH:mm:ss.SSS}",
+                            "mv_thread": "%thread",
+                            "mv_traceId": "%X{traceId}",
+                            "mv_level": "%level",
+                            "mv_logger": "%logger{40}",
+                            "mv_message": "%msg"
+                            }
+                        </pattern>
+                    </pattern>
+                    <stackTrace/>
+                </providers>
+            </encoder>
+        </appender>
+
+        <root level="INFO">
+            <appender-ref ref="LOG_STASH"/>
+            <appender-ref ref="CONSOLE"/>
+        </root>
+    </springProfile>
+
+    <springProfile name="!elk">
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+        </root>
+    </springProfile>
+
+</configuration>

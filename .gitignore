@@ -38,4 +38,21 @@ build/
 ### Mac OS ###
 .DS_Store
 
-/benchmark
+### IntelliJ (máy cá nhân) ###
+.idea/workspace.xml
+
+### Logs ###
+*.log
+logs/
+
+### Environment: chỉ commit cấu hình, KHÔNG commit dữ liệu runtime của container ###
+/environment/data/
+/environment/grafana-storage/
+
+### Benchmark: chỉ commit test plan (.jmx) + tài liệu ###
+# Bản cài JMeter (~2.600 file, có sẵn trên https://jmeter.apache.org) -> mỗi người tự tải về
+/benchmark/jemeter/
+/benchmark/apache-jmeter*/
+# Kết quả chạy (.jtl, HTML report)
+/benchmark/results/
+*.jtl
